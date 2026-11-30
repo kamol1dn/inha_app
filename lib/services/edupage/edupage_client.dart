@@ -36,6 +36,9 @@ class EdupageClient implements TimetableApi {
   @override
   Future<List<String>> classGroups() async => classGroupsIn(await _tables());
 
+  @override
+  Future<List<CampusLesson>> campus() async => campusLessons(await _tables());
+
   Future<EdupageTables> _tables() async {
     // The server rejects a bare [null]; with no year the second arg is {}.
     final viewer = await _rpc('ttviewer.js', 'getTTViewerData', [null, year ?? <String, Object?>{}]);

@@ -1,0 +1,15 @@
+[
+  { "q": "Where is my next class?", "prior": 0, "tier": "fast" },
+  { "q": "What's due tomorrow?", "prior": 0, "tier": "fast" },
+  { "q": "How many absences do I have in Physics?", "prior": 0, "tier": "fast" },
+  { "q": "thanks!", "prior": 0, "tier": "fast" },
+  { "q": "Can I skip Friday's lecture without going over my limit?", "prior": 0, "tier": "balanced" },
+  { "q": "Draft a reply to my professor's last email about the lab report", "prior": 0, "tier": "balanced" },
+  { "q": "What do I need to get on the final to keep an A in Calculus?", "prior": 0, "tier": "balanced" },
+  { "q": "Compare my scores across all courses", "prior": 0, "tier": "balanced" },
+  { "q": "ok and tomorrow?", "prior": 6, "tier": "balanced" },
+  { "q": "Hello there, I just wanted to say that the app looks nice and that I am curious about something that is not related to anything in particular at all, so please tell me something nice about it today, ok?", "prior": 0, "tier": "balanced" },
+  { "q": "Make me a study plan for my finals next week", "prior": 0, "tier": "deep" },
+  { "q": "Why did my GPA drop and what should I prioritize this semester?", "prior": 0, "tier": "deep" },
+  { "q": "Explain why my attendance in Data Structures shows a warning and compare it with my other courses, then make a plan", "prior": 0, "tier": "deep" }
+]

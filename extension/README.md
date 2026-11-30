@@ -68,7 +68,24 @@ Saved in Settings (or by ticking "Remember" on the sign-in page, once eClass has
 AES-GCM under a non-extractable key kept in the extension's IndexedDB (`src/core/vault.ts`), never
 synced, and readable only by the extension's worker and pages; each one is sent only to its own
 service. Like the app, the extension talks to nothing but eclass.inha.ac.kr, ins.inha.uz,
-mail.inha.uz and iut.edupage.org.
+mail.inha.uz and iut.edupage.org, unless the student sets up Ask AI (below).
+
+## Ask AI (experimental, optional)
+
+An assistant in the sidebar (`#/ai`), the same as the app's (`../docs/AI.md`, the shared contract in
+`../assets/ai/`). It is off until the student reads a one-time notice in Settings and saves their own
+Anthropic API key. Only then does the extension ask the browser for `https://api.anthropic.com/*` (an
+optional host permission; on Firefox also the optional "website content" data collection), so nobody
+who doesn't use it sees a prompt. The key is sealed like a password (`vault.ts`, `vault.ai.v1`) and only
+the worker reads it.
+
+Each question goes, with a short summary and whatever the tools the student allowed return (Auto: all;
+Custom: schedule, deadlines and attendance; grades and scores; mail; actions), to Anthropic under that key.
+Haiku, Sonnet or Opus answers, picked by how hard the question looks (`src/ai/contract.ts`, the same rules
+as the app). The loop runs in the page (`src/ai/chat.ts`), where the tools read the snapshot and actions
+wait for Confirm; each request goes through the worker (`aiSend`), and `src/services/ai/anthropic.ts` is
+the only module that imports `@anthropic-ai/sdk`. The AI never sends mail: a drafted one opens in Mail for
+the student to send. Chats are kept in memory only.
 
 **What eClass's page can see.** eClass runs its own scripts, Google's tag among them, so the password fields of Settings and the mail
 reader are never in its document: inside eClass the views are the extension's own page (`pages/app.html?frame=inline`) in a frame
@@ -145,4 +162,6 @@ CI (`.github/workflows/extension.yml`) builds and tests on every push that touch
 | `src/background/` | The service worker: sync, notifications, and the calls pages make |
 | `src/content/` | What runs on eClass (`eclass.tsx`, `parts.tsx`, `signin.tsx`, `view.tsx`, `moodle.css`) and INS |
 | `src/ui/` | The views: the extension's own page, as the frame inside eClass, the popup and a tab |
+| `src/ai/` | Ask AI, provider-neutral: routing, tools, context and the chat loop (`../docs/AI.md`) |
+| `src/services/ai/` | Ask AI's neutral types and providers; only `anthropic.ts` knows Anthropic's API |
 | `manifest.ts` | The manifest each browser gets, from `static/manifest.json` |

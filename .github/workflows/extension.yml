@@ -7,9 +7,9 @@ on:
   push:
     branches: [main]
     tags: ['v*']
-    paths: ['extension/**', 'test/fixtures/**', 'assets/exams/**', 'assets/fonts/**', '.github/workflows/extension.yml']
+    paths: ['extension/**', 'test/fixtures/**', 'assets/exams/**', 'assets/ai/**', 'assets/fonts/**', '.github/workflows/extension.yml']
   pull_request:
-    paths: ['extension/**', 'test/fixtures/**', 'assets/exams/**', '.github/workflows/extension.yml']
+    paths: ['extension/**', 'test/fixtures/**', 'assets/exams/**', 'assets/ai/**', '.github/workflows/extension.yml']
   workflow_dispatch:
 
 concurrency:
@@ -110,8 +110,8 @@ jobs:
             echo "This tag's signed build is already on the release."
             exit 0
           fi
-          # What the reviewers rebuild from: the extension and the exam timetable it bundles.
-          git -C .. archive --format=zip -o "$RUNNER_TEMP/iut-eclass-source.zip" HEAD extension assets/exams LICENSE
+          # What the reviewers rebuild from: the extension, the exam timetable it bundles and Ask AI's shared prompt and tools.
+          git -C .. archive --format=zip -o "$RUNNER_TEMP/iut-eclass-source.zip" HEAD extension assets/exams assets/ai LICENSE
           npx web-ext sign --source-dir dist-firefox --channel listed --amo-metadata amo-metadata.json --upload-source-code "$RUNNER_TEMP/iut-eclass-source.zip" --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET" --artifacts-dir signed --approval-timeout 1500000
 
       - name: Name the Zen and Firefox build

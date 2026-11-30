@@ -93,28 +93,68 @@ export function parseLessons(regularttJson: unknown, classGroup: string, exclude
  * Throws UnknownClassGroup if classGroup is not in the timetable.
  */
 export function lessonsFor(tables: EdupageTables, classGroup: string, excludeSubjects: Iterable<string> = []): Lesson[] {
+  const klass = table(tables, 'classes').find((c) => str(c['name']) === classGroup);
+  if (klass == null) throw new UnknownClassGroup(classGroup, classGroupsIn(tables));
+  const classId = str(klass['id']);
+  const exclude = [...excludeSubjects].map((x) => x.trim().toLowerCase()).filter((x) => x !== '');
+
+  // Two blocks that come out identical in every field (same slot, room and
+  // teacher) are one block on screen, even from two EduPage lessons.
+  const seen = new Set<string>();
+  return blocks(tables, (lesson, subject) => list(lesson['classids']).map(str).includes(classId) && !excluded(subject, exclude))
+    .map(([l]) => l)
+    .filter((l) => {
+      const key = JSON.stringify(l);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
+/** One class of the whole university's week, with the class groups it is for. */
+export interface CampusLesson {
+  lesson: Lesson;
+  /** "ICE23-1", ...; empty when EduPage names none. */
+  groups: string[];
+}
+
+/**
+ * Every scheduled block in the timetable, for every group, room and teacher:
+ * what Ask AI's search_timetable looks through. Same order and merging as lessonsFor.
+ */
+export function campusLessons(tables: EdupageTables): CampusLesson[] {
+  const classNames = new Map(table(tables, 'classes').map((c) => [str(c['id']), str(c['name'])] as const));
+  const seen = new Set<string>();
+  const out: CampusLesson[] = [];
+  for (const [lesson, raw] of blocks(tables, () => true)) {
+    const groups = list(raw['classids']).map((id) => classNames.get(str(id)) ?? '').filter((n) => n !== '');
+    const key = `${JSON.stringify(lesson)}|${groups.join(',')}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ lesson, groups });
+  }
+  return out;
+}
+
+/**
+ * The placed blocks of the lessons keep accepts, sorted by weekday, then start
+ * (period order, which is time order), each with its EduPage lesson row. Two
+ * cards that come out identical (same lesson, slot, room and teacher) are one.
+ */
+function blocks(tables: EdupageTables, keep: (lesson: Row, subject: Row) => boolean): [Lesson, Row][] {
   const subjects = byId(table(tables, 'subjects'));
   const teachers = byId(table(tables, 'teachers'));
   const rooms = byId(table(tables, 'classrooms'));
   const lessons = byId(table(tables, 'lessons'));
   const periods = new Map(table(tables, 'periods').map((p) => [str(p['period']), p] as const));
-  const classes = table(tables, 'classes');
   const cards = table(tables, 'cards');
 
-  const klass = classes.find((c) => str(c['name']) === classGroup);
-  if (klass == null) throw new UnknownClassGroup(classGroup, classGroupsIn(tables));
-  const classId = str(klass['id']);
-
-  const mine = new Set<string>();
-  for (const [id, l] of lessons) if (list(l['classids']).map(str).includes(classId)) mine.add(id);
-
-  const exclude = [...excludeSubjects].map((x) => x.trim().toLowerCase()).filter((x) => x !== '');
-
-  const out: { dayIndex: number; periodStart: number; order: number; lesson: Lesson }[] = [];
+  const out: { dayIndex: number; periodStart: number; order: number; lesson: Lesson; raw: Row }[] = [];
   for (const card of cards) {
-    const lessonId = str(card['lessonid']);
-    const lesson = lessons.get(lessonId);
-    if (lesson == null || !mine.has(lessonId)) continue;
+    const lesson = lessons.get(str(card['lessonid']));
+    if (lesson == null) continue;
+    const subject = subjects.get(str(lesson['subjectid'])) ?? {};
+    if (!keep(lesson, subject)) continue;
 
     // Unplaced cards carry an empty period/days: EduPage keeps one per lesson
     // for slots the scheduler has not assigned. Skip them.
@@ -131,9 +171,6 @@ export function lessonsFor(tables: EdupageTables, classGroup: string, excludeSub
     const end = periods.get(`${endNo}`);
     if (start == null || end == null) continue;
 
-    const subject = subjects.get(str(lesson['subjectid'])) ?? {};
-    if (excluded(subject, exclude)) continue;
-
     const on = (weekday: number): Lesson => ({
       weekday,
       start: hhmm(str(start['starttime'])),
@@ -148,21 +185,20 @@ export function lessonsFor(tables: EdupageTables, classGroup: string, excludeSub
     // A card flagged for several days is one block on each.
     for (let idx = 0; idx < days.length && idx < weekdays; idx++) {
       if (days[idx] !== '1') continue;
-      out.push({ dayIndex: idx, periodStart: startNo, order: out.length, lesson: on(1 + idx) });
+      out.push({ dayIndex: idx, periodStart: startNo, order: out.length, lesson: on(1 + idx), raw: lesson });
     }
   }
 
   out.sort((a, b) => a.dayIndex - b.dayIndex || a.periodStart - b.periodStart || a.order - b.order);
-
-  // Two cards that come out identical in every field (same slot, room and
-  // teacher) are one block on screen.
   const seen = new Set<string>();
-  return out.map((r) => r.lesson).filter((l) => {
-    const key = JSON.stringify(l);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  return out
+    .filter((r) => {
+      const key = `${str(r.raw['id'])}|${JSON.stringify(r.lesson)}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .map((r) => [r.lesson, r.raw]);
 }
 
 const digits = /^\d+$/;

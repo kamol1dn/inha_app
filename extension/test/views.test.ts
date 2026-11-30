@@ -71,7 +71,7 @@ const bundle = await esbuild.build({
   target: 'es2022',
   jsx: 'automatic',
   jsxImportSource: 'preact',
-  loader: { '.css': 'text' },
+  loader: { '.css': 'text', '.md': 'text' },
   define: { __DEV__: 'false' },
   logLevel: 'silent',
 });
@@ -85,11 +85,12 @@ const ui = (await import(`data:text/javascript;base64,${Buffer.from(bundle.outpu
 // A Tuesday in November 2026, clear of every exam period.
 const now = new Date(2026, 10, 10, 10, 0).getTime();
 const cached = <T,>(value: T) => ({ value, fetchedAt: now - 60e3 });
-const snapshot = (over: { settings?: Partial<Settings>; cache?: Snapshot['cache']; state?: Snapshot['state']; logins?: Snapshot['logins']; rejectedLogins?: Snapshot['rejectedLogins'] } = {}): Snapshot => ({
+const snapshot = (over: { settings?: Partial<Settings>; cache?: Snapshot['cache']; state?: Snapshot['state']; logins?: Snapshot['logins']; rejectedLogins?: Snapshot['rejectedLogins']; aiKeys?: Snapshot['aiKeys'] } = {}): Snapshot => ({
   cache: {},
   state: {},
   logins: {},
   rejectedLogins: [],
+  aiKeys: [],
   ...over,
   settings: { ...defaultSettings, ...over.settings },
 });
@@ -590,4 +591,65 @@ test('every class the views use is defined', () => {
     }
   }
   assert.deepEqual([...missing], []);
+});
+
+// ---- Ask AI ----
+
+const aiReady = (over: Partial<Settings['ai']> = {}) => snapshot({ settings: { ai: { ...defaultSettings.ai, acknowledged: true, ...over } }, aiKeys: ['anthropic'], cache: { lessons: cached([lesson(2, 'Data Structures')]) } });
+
+test('Ask AI is in the sidebar route list, and before setup it shows the notice first', async () => {
+  const view = await show(['ai'], snapshot());
+  assert.equal(view.title, 'Ask AI');
+  assert.equal(view.full, false);
+  has('Ask AI is experimental.');
+  has('Experimental');
+  hasNot('Anthropic API key');
+  await click('I understand');
+  assert.equal((stored.settings as Settings).ai.acknowledged, true);
+});
+
+test('after the notice, Settings has the key, the permissions and the model', async () => {
+  await show(['settings'], snapshot({ settings: { ai: { ...defaultSettings.ai, acknowledged: true } } }));
+  has('Anthropic API key');
+  has('What Ask AI may use');
+  has('Schedule, deadlines, attendance and exams');
+  has('Always Opus, for plans and hard questions');
+  // Custom, with only the timetable side ticked: the default.
+  const boxes = [...root.querySelectorAll('.ai-scopes input')] as unknown as HTMLInputElement[];
+  assert.deepEqual(boxes.map((b) => b.hasAttribute('checked')), [true, false, false, false]);
+});
+
+test('a question goes to the worker with only the allowed tools, and the answer shows with its model', async () => {
+  answer = (rpc, args) => {
+    if (rpc !== 'aiSend') return null;
+    const req = args[1] as { tools: { name: string }[]; tier: { model: string } };
+    assert.ok(!req.tools.some((t) => t.name === 'search_mail'));
+    assert.equal(req.tier.model, 'claude-haiku-5-5');
+    return { reply: { blocks: [{ type: 'text', text: 'Your next class is **Data Structures** at 13:00.' }], stop: 'end', model: 'claude-haiku-5-5' } };
+  };
+  const view = await show(['ai'], aiReady());
+  assert.equal(view.full, true);
+  has('Where is my next class?');
+  await click('Where is my next class?');
+  await settle();
+  ui.render(ui.viewFor(['ai'], aiReady(), now).body, root);
+  await settle();
+  has('Your next class is Data Structures at 13:00.');
+  assert.ok(root.querySelector('.md strong')?.textContent === 'Data Structures');
+  has('Haiku');
+  assert.ok(button('Think harder'));
+  assert.equal(sent('aiSend').length, 1);
+  await click('New chat');
+});
+
+test('a refused key says so and leads to Ask AI settings, never blaming the student', async () => {
+  answer = (rpc) => (rpc === 'aiSend' ? { error: { kind: 'auth', message: 'invalid x-api-key' } } : null);
+  await show(['ai'], aiReady());
+  await click("What's due this week?");
+  ui.render(ui.viewFor(['ai'], aiReady(), now).body, root);
+  await settle();
+  has('Anthropic refused the API key.');
+  hasNot('invalid x-api-key');
+  assert.ok(link('Ask AI settings')?.getAttribute('href')?.endsWith('#/settings/ai'));
+  await click('New chat');
 });

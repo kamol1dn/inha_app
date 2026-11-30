@@ -30,6 +30,17 @@ class EclassClient implements EclassApi {
   /// session expired trigger one login, not several.
   Future<void>? _loggingIn;
 
+  /// Requests on the wire. A login waits for them, and new requests wait for
+  /// the login: eClass answers a request sent with an expired cookie with a
+  /// fresh guest cookie, and one landing mid-login replaces the login's cookie
+  /// in the jar, so the login's own testsession check fails.
+  final _onWire = <Future<void>>{};
+
+  /// When a login last failed although eClass took the password, so the other
+  /// fetches of the same refresh don't each post it again.
+  DateTime? _sessionLostAt;
+  static const _sessionLostLasts = Duration(seconds: 30);
+
   /// The sesskey and user id the AJAX call needs, from the last page read.
   (String, int)? _ajaxKeys;
 
@@ -38,7 +49,8 @@ class EclassClient implements EclassApi {
   @override
   Future<void> ensureLoggedIn() async {
     final res = await _get('/');
-    if (_isLoggedOut(res)) await _login();
+    // Asked for (Save and test, a WebView): tried even right after a lost session.
+    if (_isLoggedOut(res)) await _login(retryLost: true);
   }
 
   @override
@@ -119,17 +131,17 @@ class EclassClient implements EclassApi {
     for (var attempt = 0;; attempt++) {
       final (sesskey, userId) = _ajaxKeys ?? await _readAjaxKeys();
       try {
-        final res = await _dio.post<String>(
-          base.resolve('/lib/ajax/service.php?sesskey=${Uri.encodeQueryComponent(sesskey)}').toString(),
-          data: jsonEncode([
-            {
-              'index': 0,
-              'methodname': 'message_popup_get_popup_notifications',
-              'args': {'useridto': userId, 'newestfirst': true, 'limit': 20, 'offset': 0},
-            }
-          ]),
-          options: Options(contentType: Headers.jsonContentType, responseType: ResponseType.plain),
-        );
+        final res = await _send(() => _dio.post<String>(
+              base.resolve('/lib/ajax/service.php?sesskey=${Uri.encodeQueryComponent(sesskey)}').toString(),
+              data: jsonEncode([
+                {
+                  'index': 0,
+                  'methodname': 'message_popup_get_popup_notifications',
+                  'args': {'useridto': userId, 'newestfirst': true, 'limit': 20, 'offset': 0},
+                }
+              ]),
+              options: Options(contentType: Headers.jsonContentType, responseType: ResponseType.plain),
+            ));
         final status = res.statusCode ?? 0;
         if (status >= 400) {
           throw DioException.badResponse(statusCode: status, requestOptions: res.requestOptions, response: res);
@@ -194,13 +206,30 @@ class EclassClient implements EclassApi {
     return parse(res.data ?? '');
   }
 
-  Future<Response<String>> _get(String path) => _dio.get<String>(
+  Future<Response<String>> _get(String path) => _send(() => _dio.get<String>(
         base.resolve(path).toString(),
         options: Options(responseType: ResponseType.plain),
-      );
+      ));
 
-  Future<void> _login() =>
-      _loggingIn ??= (loginStep?.call(_postLogin) ?? _postLogin()).whenComplete(() => _loggingIn = null);
+  /// Sends a request once no login is running, and counts it as on the wire.
+  Future<Response<String>> _send(Future<Response<String>> Function() request) async {
+    for (Future<void>? login; (login = _loggingIn) != null;) {
+      await login!.then((_) {}, onError: (_) {});
+    }
+    final res = request();
+    final done = res.then((_) {}, onError: (_) {});
+    _onWire.add(done);
+    done.whenComplete(() => _onWire.remove(done));
+    return res;
+  }
+
+  Future<void> _login({bool retryLost = false}) {
+    final lost = _sessionLostAt;
+    if (!retryLost && _loggingIn == null && lost != null && DateTime.now().difference(lost) < _sessionLostLasts) {
+      return Future.error(LoginRequired(Service.eclass, 'eClass took the login but did not keep the session'));
+    }
+    return _loggingIn ??= (loginStep?.call(_postLogin) ?? _postLogin()).whenComplete(() => _loggingIn = null);
+  }
 
   Future<void> _postLogin() async {
     final creds = await _credentials.read(Service.eclass);
@@ -212,7 +241,33 @@ class EclassClient implements EclassApi {
     }
     _ajaxKeys = null; // they belong to the session that ended
 
+    // Let the requests already sent land first, so none of their guest
+    // cookies can replace the one the login gets.
+    while (_onWire.isNotEmpty) {
+      await Future.wait(_onWire.toList());
+    }
+
+    if (await _postLoginForm(creds)) {
+      _sessionLostAt = null;
+      return;
+    }
+    // eClass took the password and lost the session on the way (its
+    // testsession check failed): once more, from fresh cookies.
+    await _sessions.reset(Service.eclass);
+    if (await _postLoginForm(creds)) {
+      _sessionLostAt = null;
+      return;
+    }
+    _sessionLostAt = DateTime.now();
+    throw LoginRequired(Service.eclass, 'eClass took the login but did not keep the session');
+  }
+
+  /// Posts the login form and follows its redirects. True when it logged in;
+  /// false when eClass took the password but the session did not hold. A
+  /// refused password is remembered and thrown as [LoginRequired].
+  Future<bool> _postLoginForm(Credentials creds) async {
     var at = base.resolve('/login/index.php');
+    var tookPassword = false;
     var res = await _dio.post<String>(
       at.toString(),
       data: {'username': creds.username, 'password': creds.password},
@@ -227,11 +282,16 @@ class EclassClient implements EclassApi {
       final location = res.headers.value('location');
       if (location == null) break;
       at = at.resolve(location);
+      // Moodle sends a login here only once the password is right.
+      if (at.queryParameters.containsKey('testsession')) tookPassword = true;
       res = await _dio.get<String>(at.toString(), options: _manualRedirects());
     }
 
-    // A rejected login shows the login form again (with an error box).
+    // A failed login ends on the login form again, at eClass's own
+    // /login.php?errorcode=<n>: 3 is a wrong password, 1 a session that did
+    // not hold (Moodle's "cookies are not enabled").
     if (isLoginPage(res.data ?? '')) {
+      if (!isRefusedLogin(at, tookPassword: tookPassword)) return false;
       await _credentials.markRefused(Service.eclass, creds);
       throw LoginRequired(Service.eclass, 'eClass rejected the saved login');
     }
@@ -240,6 +300,7 @@ class EclassClient implements EclassApi {
       throw DioException.badResponse(
           statusCode: status, requestOptions: res.requestOptions, response: res);
     }
+    return true;
   }
 
   Options _manualRedirects({String? contentType}) => Options(
@@ -277,4 +338,16 @@ class EclassClient implements EclassApi {
   /// True when eClass sent us somewhere other than [path] (but not to login).
   static bool _redirectedAway(Response<Object?> res, String path) =>
       res.redirects.isNotEmpty && _finalUri(res).path != base.resolve(path).path;
+}
+
+/// Whether a login that ended on the login form at [at] was a refused
+/// password. eClass says why in `errorcode`: 3 is a wrong password, 2 a
+/// username it won't take; any other code (1, a session that did not hold) is
+/// not about the login. One that passed Moodle's testsession step
+/// ([tookPassword]) had the right password, whatever came after. With nothing
+/// to go by it counts as refused, so a wrong password is never posted twice.
+bool isRefusedLogin(Uri at, {required bool tookPassword}) {
+  if (tookPassword) return false;
+  final code = at.queryParameters['errorcode'];
+  return code == null || code == '2' || code == '3';
 }

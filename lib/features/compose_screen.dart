@@ -15,8 +15,19 @@ import 'common.dart';
 import 'settings_screen.dart';
 
 /// Opens the composer for a new message, or a reply or forward of [ref].
-void openCompose(BuildContext context, {ComposeKind kind = ComposeKind.fresh, MailMessage? ref}) =>
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => ComposeScreen(kind: kind, ref: ref)));
+/// [prefill] starts the fields with a proposal (Ask AI's draft_mail).
+void openCompose(BuildContext context, {ComposeKind kind = ComposeKind.fresh, MailMessage? ref, ComposePrefill? prefill}) =>
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => ComposeScreen(kind: kind, ref: ref, prefill: prefill)));
+
+/// What a new message or a reply starts with. A reply keeps its own recipients
+/// and subject and takes only [body].
+class ComposePrefill {
+  final List<String> to;
+  final List<String> cc;
+  final String subject;
+  final String body;
+  const ComposePrefill({this.to = const [], this.cc = const [], this.subject = '', this.body = ''});
+}
 
 /// Opens a saved draft in the composer. Finishes when the composer closes.
 Future<void> openDraft(BuildContext context, MailHeader draft) =>
@@ -99,9 +110,10 @@ class ComposeScreen extends StatefulWidget {
   final ComposeKind kind;
   final MailMessage? ref; // the original of a reply or forward
   final MailHeader? draft; // the saved draft, loaded on open
+  final ComposePrefill? prefill;
   final Future<List<PickedFile>> Function() pickFiles;
   const ComposeScreen(
-      {super.key, this.kind = ComposeKind.fresh, this.ref, this.draft, this.pickFiles = pickMailFiles});
+      {super.key, this.kind = ComposeKind.fresh, this.ref, this.draft, this.prefill, this.pickFiles = pickMailFiles});
   @override
   State<ComposeScreen> createState() => _ComposeScreenState();
 }
@@ -133,6 +145,14 @@ class _ComposeScreenState extends State<ComposeScreen> {
       _loadDraft();
     } else {
       _remember();
+      // After _remember: a proposal counts as the student's writing, so leaving asks first.
+      if (widget.prefill case final p?) {
+        _to.text = p.to.join(', ');
+        _cc.text = p.cc.join(', ');
+        _showCc = p.cc.isNotEmpty;
+        _subject.text = p.subject;
+        _body.text = p.body;
+      }
     }
   }
 

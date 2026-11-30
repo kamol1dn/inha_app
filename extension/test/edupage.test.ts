@@ -6,7 +6,7 @@ import { fixture } from './setup.ts';
 import { NetworkError, ParseError } from '../src/core/errors.ts';
 import type { HttpRequest, HttpResponse } from '../src/core/http.ts';
 import type { Lesson } from '../src/core/models.ts';
-import { chooseTtNum, classGroupsIn, parseLessons, parseTables, UnknownClassGroup } from '../src/services/edupage/parser.ts';
+import { campusLessons, chooseTtNum, classGroupsIn, lessonsFor, parseLessons, parseTables, UnknownClassGroup } from '../src/services/edupage/parser.ts';
 import { EdupageClient } from '../src/services/edupage/client.ts';
 
 const regulartt = fixture('edupage_regulartt.json');
@@ -162,6 +162,15 @@ describe('ICE23-1 from the real fixture', () => {
     }
     // A blank entry must not exclude everything.
     assert.equal(parseLessons(data, 'ICE23-1', [' ']).length, 11);
+  });
+
+  test('the whole university: every group, each class with its groups', () => {
+    const tables = parseTables(data);
+    const campus = campusLessons(tables);
+    assert.ok(campus.length > 400);
+    assert.deepEqual(campus.filter((c) => c.groups.includes('ICE23-1')).map((c) => c.lesson), lessonsFor(tables, 'ICE23-1'));
+    const b101 = campus.filter((c) => c.lesson.weekday === 1 && c.lesson.room === 'B101 Conf').map((c) => `${c.lesson.start} ${c.lesson.subject}`);
+    assert.ok(b101.includes('13:00 Artificial Intelligence') && b101.includes('14:30 Deep Learning for Computer Vision'));
   });
 
   test('unplaced cards (empty period/days) are skipped', () => {

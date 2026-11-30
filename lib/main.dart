@@ -2,7 +2,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'ai/config.dart';
+import 'ai/settings.dart';
 import 'app.dart';
 import 'data/app_data.dart';
 import 'data/services.dart';
@@ -18,6 +21,9 @@ Future<void> main() async {
   final services = await AppServices.open();
   final data = services.data;
   await data.loadExams(rootBundle);
+  // Ask AI's shared contract (docs/AI.md); nothing is sent until the student sets it up.
+  final aiConfig = await AiConfig.load(rootBundle);
+  final aiSettings = AiSettings(await SharedPreferences.getInstance());
 
   final notifier = Notifier();
   // A tap while the app runs arrives here; one that started the app is the
@@ -45,6 +51,8 @@ Future<void> main() async {
       Provider.value(value: services.credentials),
       Provider.value(value: notifier),
       ChangeNotifierProvider.value(value: taps),
+      Provider.value(value: aiConfig),
+      ChangeNotifierProvider.value(value: aiSettings),
     ],
     child: const InhaApp(),
   ));

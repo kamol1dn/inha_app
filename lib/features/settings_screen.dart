@@ -11,6 +11,7 @@ import '../notifications/rules.dart';
 import '../ui/format/format.dart';
 import '../ui/theme/status_colors.dart';
 import 'absence_widgets.dart';
+import 'ai_settings_screen.dart';
 import 'common.dart';
 import 'update_prompt.dart';
 
@@ -158,6 +159,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           title: const Text('Theme'),
           subtitle: Text(_themeNames[data.prefs.themeMode]!),
           onTap: _editTheme,
+        ),
+        const SectionHeader('Ask AI'),
+        ListTile(
+          title: const Text('Ask AI (experimental)'),
+          subtitle: const Text('Uses your own Anthropic API key. Off until you set it up'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => openAiSettings(context),
         ),
         const SectionHeader('About'),
         if (_version case final v?) ListTile(title: Text('Version $v')),

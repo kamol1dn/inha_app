@@ -1,0 +1,23 @@
+{
+  "deep": ["plan", "strategy", "compare", "analy", "explain", "why", "what if", "what-if", "should i", "priorit", "optimi", "calculat", "how much do i need", "need to get", "study", "prepare", "summar", "advice", "advise", "recommend", "pros and cons", "step by step", "best way"],
+  "write": ["draft", "write", "reply", "compose", "rewrite", "polish", "email to", "mail to", "message to"],
+  "topics": [
+    ["class", "room", "schedule", "timetable", "lecture", "lesson"],
+    ["due", "deadline", "assignment", "quiz", "homework", "submit", "vod", "video"],
+    ["absen", "attendance", "missed", "skip"],
+    ["grade", "gpa", "score", "mark", "exam", "final", "midterm"],
+    ["mail", "inbox", "professor", "message"]
+  ],
+  "providers": {
+    "anthropic": {
+      "label": "Anthropic",
+      "keyPrefix": "sk-ant-",
+      "keyUrl": "https://platform.claude.com/settings/keys",
+      "tiers": {
+        "fast": { "model": "claude-haiku-5-5", "label": "Haiku", "options": { "effort": "low", "fallbacks": false } },
+        "balanced": { "model": "claude-sonnet-5-5", "label": "Sonnet", "options": { "effort": "medium", "fallbacks": true } },
+        "deep": { "model": "claude-opus-5-5", "label": "Opus", "options": { "effort": "high", "fallbacks": true } }
+      }
+    }
+  }
+}

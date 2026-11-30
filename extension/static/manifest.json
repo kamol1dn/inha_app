@@ -29,6 +29,9 @@
     "https://mail.inha.uz/*",
     "https://iut.edupage.org/*"
   ],
+  "optional_host_permissions": [
+    "https://api.anthropic.com/*"
+  ],
   "content_scripts": [
     {
       "matches": [

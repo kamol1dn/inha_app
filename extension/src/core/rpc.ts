@@ -12,6 +12,8 @@ import type {
   Service,
 } from './models.ts';
 import type { Credentials } from './credentials.ts';
+import type { AiRequest, AiSendResult } from '../services/ai/types.ts';
+import type { CampusLesson } from '../services/edupage/parser.ts';
 
 export interface Api {
   /** Refreshes one source, or all of them; `force` ignores how fresh the cache is. */
@@ -27,6 +29,8 @@ export interface Api {
   clearLogin(service: Service): void;
   /** EduPage's class groups, for the picker. */
   classGroups(): string[];
+  /** The whole university's week from EduPage, for Ask AI's search_timetable. Kept in the worker's memory for 6 hours. */
+  timetableCampus(): { fetchedAt: number; lessons: CampusLesson[] };
 
   mailFolder(folder: MailFolder, offset: number): MailHeader[];
   /** One page of what Exchange finds for query in folder, newest first. Not cached. */
@@ -38,6 +42,12 @@ export interface Api {
   mailMove(id: string, to: MailFolder): string | null;
   mailLookup(query: string): MailAddress[];
   mailAttachment(id: string): { name: string; contentType: string; base64: string };
+
+  /** Saves an Ask AI key for a provider, sealed in the vault. */
+  aiSaveKey(provider: string, apiKey: string): void;
+  aiClearKey(provider: string): void;
+  /** One request to the provider with its saved key. Errors come back as values, with their kind. */
+  aiSend(provider: string, request: AiRequest): AiSendResult;
 
   /** From eClass's login page: signs the browser in with the saved login. False when none is saved. */
   eclassAutoLogin(): boolean;

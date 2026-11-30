@@ -162,3 +162,49 @@ export async function savedUsernames(): Promise<Partial<Record<Service, string>>
   const vault = await readVault();
   return Object.fromEntries(Object.entries(vault).map(([s, v]) => [s, v!.username]));
 }
+
+// ---- Ask AI's API keys, one per provider, sealed like the passwords ----
+
+const AI_STORAGE_KEY = 'vault.ai.v1';
+
+type AiVault = Record<string, { iv: string; data: string }>;
+
+async function readAiVault(): Promise<AiVault> {
+  return ((await chrome.storage.local.get(AI_STORAGE_KEY))[AI_STORAGE_KEY] as AiVault | undefined) ?? {};
+}
+
+function updateAiVault(change: (vault: AiVault) => void): Promise<void> {
+  return writes(async () => {
+    const vault = await readAiVault();
+    change(vault);
+    await chrome.storage.local.set({ [AI_STORAGE_KEY]: vault });
+  });
+}
+
+export async function saveAiKey(provider: string, apiKey: string): Promise<void> {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await key(), new TextEncoder().encode(apiKey.trim())));
+  await updateAiVault((vault) => {
+    vault[provider] = { iv: b64(iv), data: b64(data) };
+  });
+}
+
+/** The saved key, or null. One the profile's key can't open counts as none. */
+export async function readAiKey(provider: string): Promise<string | null> {
+  const sealed = (await readAiVault())[provider];
+  if (!sealed) return null;
+  try {
+    return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(sealed.iv) }, await key(), unb64(sealed.data)));
+  } catch {
+    return null;
+  }
+}
+
+export function clearAiKey(provider: string): Promise<void> {
+  return updateAiVault((vault) => {
+    delete vault[provider];
+  });
+}
+
+/** The providers with a saved key, for the pages. Never the keys. */
+export const aiKeyProviders = (all: Record<string, unknown>): string[] => Object.keys((all[AI_STORAGE_KEY] ?? {}) as AiVault);

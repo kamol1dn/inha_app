@@ -110,6 +110,16 @@ class FakeTimetable implements TimetableApi {
 
   @override
   Future<List<String>> classGroups() async => const [];
+
+  /// The whole university's week.
+  List<CampusLesson> campusList = const [];
+  int campusCalls = 0;
+
+  @override
+  Future<List<CampusLesson>> campus() async {
+    campusCalls++;
+    return error == null ? campusList : throw error!;
+  }
 }
 
 class FakeIns implements InsApi {

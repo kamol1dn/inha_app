@@ -7,7 +7,9 @@ import { errorInfo, LoginRequired, type ErrorInfo } from '../core/errors.ts';
 import type { Service } from '../core/models.ts';
 import { serve } from '../core/rpc.ts';
 import { clearCache, clearStaleBusy, ensureCacheSchema, writeCache, writeState } from '../core/store.ts';
-import { clearLogin, markLoginRejected, readLogin, readSealedLogin, restoreLogin, saveLogin } from '../core/vault.ts';
+import { clearAiKey, clearLogin, markLoginRejected, readAiKey, readLogin, readSealedLogin, restoreLogin, saveAiKey, saveLogin } from '../core/vault.ts';
+import { providers } from '../services/ai/providers.ts';
+import { AiFailure } from '../services/ai/types.ts';
 import { forgetNotified, onNotificationClick, postDueReminders, REMINDER_ALARM } from './notify.ts';
 import {
   eclass,
@@ -28,6 +30,9 @@ import {
 } from './sync.ts';
 
 declare const __DEV__: boolean;
+
+/** Ask AI's search_timetable: the whole university's week, fetched on the first question. */
+let campus: { fetchedAt: number; lessons: import('../services/edupage/parser.ts').CampusLesson[] } | null = null;
 
 const TICK = 'tick';
 const INS_SYNC_TABS = 'ins.syncTabs'; // tabs opened to read the grades, which close themselves after
@@ -144,6 +149,12 @@ serve(
 
     classGroups: () => edupage.classGroups(),
 
+    // Not in the store: it is every group's classes, and only a question asks for it.
+    async timetableCampus() {
+      if (!campus || Date.now() - campus.fetchedAt > 6 * 3600e3) campus = { fetchedAt: Date.now(), lessons: await edupage.campus() };
+      return campus;
+    },
+
     mailFolder: (_, folder, offset) => mail.folder(folder, mailPageSize, offset),
     mailSearch: (_, folder, query, offset) => mail.search(folder, query, mailPageSize, offset),
     mailMessage: (_, id) => mail.message(id),
@@ -165,6 +176,26 @@ serve(
     },
     mailLookup: (_, q) => mail.lookup(q),
     mailAttachment: (_, id) => keptAlive(() => mail.attachment(id)),
+
+    // Ask AI. The page runs the loop (its tools read the snapshot and wait for the student's Confirm);
+    // each request comes here, because the worker is the one place that holds secrets, as with the logins.
+    async aiSaveKey(_, provider, apiKey) {
+      if (!providers[provider]) throw new Error('Unknown provider');
+      await saveAiKey(provider, apiKey);
+    },
+    aiClearKey: (_, provider) => clearAiKey(provider),
+    async aiSend(_, provider, request) {
+      const p = providers[provider];
+      if (!p) return { error: { kind: 'badRequest', message: 'Unknown provider' } };
+      const apiKey = await readAiKey(provider);
+      if (!apiKey) return { error: { kind: 'auth', message: 'No API key saved' } };
+      try {
+        return { reply: await keptAlive(() => p.send(request, apiKey)) };
+      } catch (e) {
+        const f = e instanceof AiFailure ? e : new AiFailure('network', String(e));
+        return { error: { kind: f.kind, message: f.message } };
+      }
+    },
 
     async eclassAutoLogin() {
       if (!(await readLogin('eclass'))) return false;

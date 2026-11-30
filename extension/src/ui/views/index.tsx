@@ -3,6 +3,7 @@
 
 import type { ComponentChildren } from 'preact';
 import type { Snapshot } from '../../core/store.ts';
+import { Ai } from './ai.tsx';
 import { AbsenceLimits, CourseDetail, Courses } from './courses.tsx';
 import { Deadlines } from './deadlines.tsx';
 import { Exams } from './exams.tsx';
@@ -23,6 +24,7 @@ const titles: Record<string, string> = {
   compose: 'Mail',
   exams: 'Exams',
   notifications: 'From eClass',
+  ai: 'Ask AI',
   settings: 'Settings',
 };
 
@@ -54,11 +56,14 @@ export function viewFor(route: string[], snap: Snapshot, now: number): View {
     case 'exams': body = <Exams snap={snap} now={now} />; break;
     case 'notifications': body = <Notifications snap={snap} now={now} />; break;
     case 'settings': body = <Settings snap={snap} welcome={false} />; break;
+    case 'ai': body = <Ai snap={snap} now={now} />; break;
     case 'mail':
     case 'compose': body = <Mail snap={snap} now={now} route={route} />; break;
     default: body = <Today snap={snap} now={now} />;
   }
   // Also for a course no longer listed, and for an open message: narrow, Mail shows it in the list's place.
   const back = view === 'courses' && route[1] ? '#/courses' : scoresOf != null ? '#/grades' : view === 'mail' && route[2] ? `#/mail/${route[1]}` : view === 'notifications' ? '#/today' : null;
-  return { title, back, full: view === 'mail' || view === 'compose', body };
+  // Ask AI is a chat: the answers scroll and the question field stays at the foot.
+  const full = view === 'mail' || view === 'compose' || (view === 'ai' && snap.settings.ai.acknowledged && snap.aiKeys.includes(snap.settings.ai.provider));
+  return { title, back, full, body };
 }

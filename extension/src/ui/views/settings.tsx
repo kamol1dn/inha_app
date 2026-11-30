@@ -11,6 +11,7 @@ import { writeSettings, type NotifyChannel, type Snapshot } from '../../core/sto
 import { pastWhen } from '../../data/format.ts';
 import type { Status } from '../../data/status.ts';
 import { Dialog, frame, StatusLine } from '../common.tsx';
+import { AiSettingsSection } from './ai_settings.tsx';
 
 const accounts: { service: Service; title: string; what: string; user: string }[] = [
   { service: 'eclass', title: 'eClass', what: 'Deadlines, attendance, VOD progress and marks. Also signs you in to eClass with one click.', user: 'Student ID' },
@@ -304,6 +305,8 @@ export function Settings({ snap, welcome }: { snap: Snapshot; welcome: boolean }
           </a>
         </section>
       )}
+
+      {!welcome && <AiSettingsSection snap={snap} />}
 
       <section class="section">
         <h2>eClass</h2>

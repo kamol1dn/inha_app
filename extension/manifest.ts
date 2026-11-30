@@ -28,7 +28,9 @@ export function manifestFor(base: Manifest, { firefox, version }: { firefox: boo
       strict_min_version: '140.0',
       // Nothing goes to us or anyone else, but Mozilla counts what leaves the browser for the university's own
       // services too: the logins, posted to each one's sign-in, and the mail the student sends.
-      data_collection_permissions: { required: ['authenticationInfo', 'personalCommunications'] },
+      // Ask AI (optional, asked for when a key is saved) sends what the student allows to their AI provider,
+      // eClass's content among it.
+      data_collection_permissions: { required: ['authenticationInfo', 'personalCommunications'], optional: ['websiteContent'] },
     },
   };
   return manifest;
