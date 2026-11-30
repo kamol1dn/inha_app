@@ -101,35 +101,70 @@ List<Lesson> lessonsFor(
   String classGroup, {
   Set<String> excludeSubjects = const {},
 }) {
-  final subjects = _byId(_table(tables, 'subjects'));
-  final teachers = _byId(_table(tables, 'teachers'));
-  final rooms = _byId(_table(tables, 'classrooms'));
-  final lessons = _byId(_table(tables, 'lessons'));
-  final periods = {for (final p in _table(tables, 'periods')) _str(p['period']): p};
   final classes = _table(tables, 'classes');
-  final cards = _table(tables, 'cards');
-
   String loose(String s) => s.toLowerCase().replaceAll(RegExp(r'\s+'), '');
   final klass = classes.where((c) => _str(c['name']) == classGroup).firstOrNull ??
       classes.where((c) => loose(_str(c['name'])) == loose(classGroup)).firstOrNull;
   if (klass == null) throw UnknownClassGroup(classGroup, classGroupsIn(tables));
   final classId = _str(klass['id']);
 
-  final mine = {
-    for (final e in lessons.entries)
-      if (_list(e.value['classids']).map(_str).contains(classId)) e.key,
-  };
-
   final exclude = [
     for (final x in excludeSubjects)
       if (x.trim().isNotEmpty) x.trim().toLowerCase(),
   ];
+  // Two blocks that come out identical in every field (same slot, room and
+  // teacher) are one block on screen, even from two EduPage lessons.
+  final seen = <String>{};
+  return [
+    for (final (lesson, _) in _blocks(tables,
+        keep: (lesson, subject) =>
+            _list(lesson['classids']).map(_str).contains(classId) && !_excluded(subject, exclude)))
+      if (seen.add(jsonEncode(lesson.toJson()))) lesson,
+  ];
+}
+
+/// One class of the whole university's week, with the class groups it is for.
+class CampusLesson {
+  final Lesson lesson;
+  final List<String> groups; // "ICE23-1", ...; empty when EduPage names none
+  const CampusLesson(this.lesson, this.groups);
+}
+
+/// Every scheduled block in the timetable, for every group, room and teacher:
+/// what Ask AI's search_timetable looks through. Same order and merging as
+/// [lessonsFor].
+List<CampusLesson> campusLessons(EdupageTables tables) {
+  final classNames = {for (final c in _table(tables, 'classes')) _str(c['id']): _str(c['name'])};
+  final seen = <String>{};
+  return [
+    for (final (lesson, raw) in _blocks(tables, keep: (_, _) => true))
+      if (_list(raw['classids']).map((id) => classNames[_str(id)] ?? '').where((n) => n.isNotEmpty).toList()
+          case final groups when seen.add('${jsonEncode(lesson.toJson())}|${groups.join(',')}'))
+        CampusLesson(lesson, groups),
+  ];
+}
+
+/// The placed blocks of the lessons [keep] accepts, sorted by weekday, then
+/// start (period order, which is time order), each with its EduPage lesson row.
+/// Two cards that come out identical (same lesson, slot, room and teacher) are one.
+List<(Lesson, Map<String, dynamic>)> _blocks(
+  EdupageTables tables, {
+  required bool Function(Map<String, dynamic> lesson, Map<String, dynamic> subject) keep,
+}) {
+  final subjects = _byId(_table(tables, 'subjects'));
+  final teachers = _byId(_table(tables, 'teachers'));
+  final rooms = _byId(_table(tables, 'classrooms'));
+  final lessons = _byId(_table(tables, 'lessons'));
+  final periods = {for (final p in _table(tables, 'periods')) _str(p['period']): p};
+  final cards = _table(tables, 'cards');
 
   final rows = <_Row>[];
   for (final card in cards) {
     final lessonId = _str(card['lessonid']);
     final lesson = lessons[lessonId];
-    if (lesson == null || !mine.contains(lessonId)) continue;
+    if (lesson == null) continue;
+    final subject = subjects[_str(lesson['subjectid'])] ?? const <String, dynamic>{};
+    if (!keep(lesson, subject)) continue;
 
     // Unplaced cards carry an empty period/days: EduPage keeps one per lesson
     // for slots the scheduler has not assigned. Skip them.
@@ -146,9 +181,6 @@ List<Lesson> lessonsFor(
     final end = periods['$endNo'];
     if (start == null || end == null) continue;
 
-    final subject = subjects[_str(lesson['subjectid'])] ?? const <String, dynamic>{};
-    if (_excluded(subject, exclude)) continue;
-
     Lesson on(int weekday) => Lesson(
           weekday: weekday,
           start: _hhmm(_str(start['starttime'])),
@@ -162,7 +194,7 @@ List<Lesson> lessonsFor(
     // A card flagged for several days is one block on each.
     for (var idx = 0; idx < days.length && idx < _weekdays; idx++) {
       if (days[idx] != '1') continue;
-      rows.add(_Row(idx, startNo, rows.length, on(DateTime.monday + idx)));
+      rows.add(_Row(idx, startNo, rows.length, on(DateTime.monday + idx), lesson));
     }
   }
 
@@ -172,12 +204,10 @@ List<Lesson> lessonsFor(
     return c != 0 ? c : a.order.compareTo(b.order); // List.sort is not stable
   });
 
-  // Two cards that come out identical in every field (same slot, room and
-  // teacher) are one block on screen.
   final seen = <String>{};
   return [
     for (final r in rows)
-      if (seen.add(jsonEncode(r.lesson.toJson()))) r.lesson,
+      if (seen.add('${r.raw['id']}|${jsonEncode(r.lesson.toJson())}')) (r.lesson, r.raw),
   ];
 }
 
@@ -186,7 +216,8 @@ class _Row {
   final int periodStart;
   final int order;
   final Lesson lesson;
-  const _Row(this.dayIndex, this.periodStart, this.order, this.lesson);
+  final Map<String, dynamic> raw;
+  const _Row(this.dayIndex, this.periodStart, this.order, this.lesson, this.raw);
 }
 
 final _digits = RegExp(r'^\d+$');

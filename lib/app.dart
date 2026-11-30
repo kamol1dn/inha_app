@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'data/app_data.dart';
 import 'notifications/notifier.dart';
 import 'notifications/routes.dart';
+import 'features/ai_screen.dart';
 import 'features/common.dart';
 import 'features/compose_screen.dart';
 import 'features/course_scores_screen.dart';
@@ -273,6 +274,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         appBar: AppBar(
           title: Text(title),
           actions: [
+            // Ask AI sits just left of Settings (docs/AI.md, Where it lives).
+            if (_tab == 0)
+              IconButton(
+                tooltip: 'Ask AI',
+                icon: const Icon(Icons.auto_awesome_outlined),
+                onPressed: () => openAi(context),
+              ),
             if (_tab == 0)
               IconButton(
                 tooltip: 'Settings',

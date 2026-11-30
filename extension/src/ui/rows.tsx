@@ -12,7 +12,7 @@ import { deadlineKindWord, deadlineLine, troubleLine } from './derive.ts';
 export { deadlineLine } from './derive.ts';
 
 /** Marks or unmarks an item. The next pass withdraws its reminders, so one runs now. */
-async function setMarked(d: Deadline, done: boolean) {
+export async function setMarked(d: Deadline, done: boolean) {
   const { dismissed } = await readSettings();
   await writeSettings({ dismissed: withDismissed(dismissed, d, done) });
   void call('sync', 'all').catch(() => {});

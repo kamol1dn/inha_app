@@ -9,7 +9,7 @@
 
 import type { ErrorInfo } from './errors.ts';
 import { serial } from './serial.ts';
-import { stillRefused } from './vault.ts';
+import { aiKeyProviders, stillRefused } from './vault.ts';
 import type {
   CourseAttendance,
   CourseGrades,
@@ -23,6 +23,26 @@ import type {
   Service,
 } from './models.ts';
 import type { EclassNotification } from '../services/eclass/parsers.ts';
+
+/** What Ask AI may read or do (docs/AI.md, Permissions). */
+export type AiScope = 'study' | 'grades' | 'mail' | 'actions';
+export const aiScopes: AiScope[] = ['study', 'grades', 'mail', 'actions'];
+
+export type AiTierChoice = 'auto' | 'fast' | 'balanced' | 'deep';
+
+export interface AiSettings {
+  /** Whose models answer. Only 'anthropic' so far, so no picker. */
+  provider: string;
+  /** auto: every scope; custom: the ones ticked. */
+  mode: 'auto' | 'custom';
+  scopes: AiScope[];
+  /** auto routes each question; otherwise always that tier. */
+  model: AiTierChoice;
+  /** The one-time notice was read and accepted. */
+  acknowledged: boolean;
+}
+
+export const defaultAiSettings: AiSettings = { provider: 'anthropic', mode: 'custom', scopes: ['study'], model: 'auto', acknowledged: false };
 
 export type NotifyChannel = 'deadlines' | 'vod' | 'attendance' | 'classes' | 'exams' | 'grades' | 'mail' | 'notices';
 
@@ -49,6 +69,7 @@ export interface Settings {
   /** Deadlines' filters, kept between visits: the kinds on, and one course's name ('' = all). */
   deadlineKinds: DeadlineKind[];
   deadlineCourse: string;
+  ai: AiSettings;
 }
 
 /** Everything that is something due. Class periods only on request. */
@@ -68,6 +89,7 @@ export const defaultSettings: Settings = {
   dismissed: [],
   deadlineKinds: defaultDeadlineKinds,
   deadlineCourse: '',
+  ai: defaultAiSettings,
 };
 
 export interface Cached<T> {
@@ -126,6 +148,8 @@ export interface Snapshot {
   logins: Partial<Record<Service, string>>;
   /** Saved logins the service refused. Nothing posts them again for a day, unless the student saves a login or retries that service. */
   rejectedLogins: Service[];
+  /** Providers with a saved Ask AI key. Never the keys. */
+  aiKeys: string[];
 }
 
 const SETTINGS = 'settings';
@@ -172,9 +196,16 @@ const settingsWrites = serial();
 const stateWrites = serial();
 
 export async function readSettings(): Promise<Settings> {
-  const raw = (await chrome.storage.local.get(SETTINGS))[SETTINGS] as Partial<Settings> | undefined;
-  return { ...defaultSettings, ...raw, notify: { ...defaultSettings.notify, ...raw?.notify } };
+  return settingsOf((await chrome.storage.local.get(SETTINGS))[SETTINGS] as Partial<Settings> | undefined);
 }
+
+/** Stored settings over the defaults, nested ones field by field. */
+const settingsOf = (raw: Partial<Settings> | undefined): Settings => ({
+  ...defaultSettings,
+  ...raw,
+  notify: { ...defaultSettings.notify, ...raw?.notify },
+  ai: { ...defaultAiSettings, ...raw?.ai },
+});
 
 export function writeSettings(patch: Partial<Settings>): Promise<Settings> {
   return settingsWrites(async () => {
@@ -231,11 +262,12 @@ export async function readSnapshot(): Promise<Snapshot> {
   }
   const vault = (all['vault.v1'] ?? {}) as Record<Service, { username: string; rejected?: number }>;
   return {
-    settings: { ...defaultSettings, ...all[SETTINGS], notify: { ...defaultSettings.notify, ...all[SETTINGS]?.notify } },
+    settings: settingsOf(all[SETTINGS] as Partial<Settings> | undefined),
     cache,
     state: stateOf(all),
     logins: Object.fromEntries(Object.entries(vault).map(([s, v]) => [s, v.username])),
     rejectedLogins: services.filter((s) => stillRefused(vault[s]?.rejected)),
+    aiKeys: aiKeyProviders(all),
   };
 }
 

@@ -50,6 +50,7 @@ function MenuSection({ host }: { host: HTMLElement }) {
       {item('courses', 'courses', 'Attendance')}
       {item('grades', 'grades', 'Grades')}
       {item('mail/inbox', 'mail', 'Mail', unread)}
+      {item('ai', 'ai', 'Ask AI')}
       {exams && item('exams', 'exams', 'Exams')}
       {item('settings', 'settings', 'Settings')}
     </nav>

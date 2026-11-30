@@ -89,7 +89,7 @@ const bundle = await esbuild.build({
   target: 'es2022',
   jsx: 'automatic',
   jsxImportSource: 'preact',
-  loader: { '.css': 'text' },
+  loader: { '.css': 'text', '.md': 'text' },
   define: { __DEV__: 'false' },
   logLevel: 'silent',
 });

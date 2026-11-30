@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.4.3+8
+version: 1.5.0+9
 
 environment:
   sdk: ^3.13.5
@@ -89,6 +89,8 @@ flutter:
     - assets/fonts/OFL-PublicSans.txt
     # The exam timetables, curated by tool/exam_timetable.py (docs/EXAMS.md).
     - assets/exams/
+    # Ask AI's prompt, tools and routing, shared with the extension (docs/AI.md).
+    - assets/ai/
 
   fonts:
     - family: Fraunces

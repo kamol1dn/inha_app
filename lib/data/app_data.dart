@@ -398,6 +398,17 @@ class AppData extends ChangeNotifier {
   /// The class groups EduPage knows, for a picker.
   Future<List<String>> classGroups() => sync.step('Timetable', 'class groups', timetable.classGroups);
 
+  Cached<List<CampusLesson>>? _campus;
+
+  /// The whole university's week from EduPage, for Ask AI's search_timetable.
+  /// Kept in memory for 6 hours, not in the cache: it is every group's classes,
+  /// and only a question asks for it.
+  Future<Cached<List<CampusLesson>>> campusTimetable() async {
+    final have = _campus;
+    if (have != null && DateTime.now().difference(have.fetchedAt) < const Duration(hours: 6)) return have;
+    return _campus = Cached(await timetable.campus(), DateTime.now());
+  }
+
   /// Deadlines, attendance and marks share one eClass login, so they refresh together.
   Future<void> refreshEclass() async {
     await _refreshEclassData();

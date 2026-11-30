@@ -13,6 +13,8 @@ export interface Draft {
   bcc: string;
   subject: string;
   body: string;
+  /** Written elsewhere (Ask AI), so leaving it asks first even before an edit. */
+  unsaved?: boolean;
 }
 
 const isReply = (kind: ComposeKind) => kind === 'reply' || kind === 'replyAll';
@@ -113,4 +115,20 @@ export function composeFailure(e: unknown, sending: boolean, kind: ComposeKind, 
   const said = composeError(e, sending);
   if (!withFiles) return said;
   return `${said} ${kind === 'draft' ? 'Some of the files may already be on the draft.' : 'A copy may be in Drafts.'}`;
+}
+
+// ---- A message Ask AI drafted, which Mail opens with ----
+
+let handed: Draft | null = null;
+
+/** Hands Mail a message to open in its composer the next time it opens on #/compose. */
+export function handDraft(d: Draft): void {
+  handed = d;
+}
+
+/** The handed message, once. */
+export function takeHandedDraft(): Draft | null {
+  const d = handed;
+  handed = null;
+  return d;
 }

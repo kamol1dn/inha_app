@@ -1,7 +1,7 @@
 import { NetworkError, ParseError } from '../../core/errors.ts';
 import { request } from '../../core/http.ts';
 import type { Lesson } from '../../core/models.ts';
-import { chooseTtNum, classGroupsIn, lessonsFor, parseTables, UnknownClassGroup, type EdupageTables } from './parser.ts';
+import { campusLessons, chooseTtNum, classGroupsIn, lessonsFor, parseTables, UnknownClassGroup, type CampusLesson, type EdupageTables } from './parser.ts';
 
 /**
  * The public EduPage timetable at iut.edupage.org over its RPC endpoints
@@ -55,6 +55,11 @@ export class EdupageClient {
   /** Class groups EduPage knows, for the picker in Settings. */
   async classGroups(): Promise<string[]> {
     return classGroupsIn(await this.tables());
+  }
+
+  /** Every class in the week, for every group, room and teacher (Ask AI's search_timetable). */
+  async campus(): Promise<CampusLesson[]> {
+    return campusLessons(await this.tables());
   }
 
   private async tables(): Promise<EdupageTables> {

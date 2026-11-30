@@ -10,7 +10,7 @@ import type { Snapshot } from '../../core/store.ts';
 import { dayDateTime, pastWhen } from '../../data/format.ts';
 import { fileSize, findLinks } from '../../services/mail/soap.ts';
 import { Dialog, ErrorRow, frame, go, Icon, isStale, Skeleton, Stale, StatusLine } from '../common.tsx';
-import { addFiles, composeFailure, draftFor, outgoing, recipientProblem, replyChoices, replyLines, textChanged, toAttachment, type Draft } from './compose.ts';
+import { addFiles, composeFailure, draftFor, outgoing, recipientProblem, replyChoices, replyLines, takeHandedDraft, textChanged, toAttachment, type Draft } from './compose.ts';
 
 const PAGE = 30;
 
@@ -357,7 +357,7 @@ function Compose({ start, handle, onDone, onClose, onToTab, onSaveFailed }: { st
   };
 
   handle.current = {
-    dirty: () => files.length > 0 || textChanged(d, start),
+    dirty: () => !!start.unsaved || files.length > 0 || textChanged(d, start),
     busy: () => busy,
     save: () => send(false),
   };
@@ -499,7 +499,8 @@ export function Mail({ snap, now, route }: { snap: Snapshot; now: number; route:
   const [searched, setSearched] = useState({ folder, query: '' });
   const query = searched.folder === folder ? searched.query : '';
   const { list, setList, error, more, loading, loadMore, reload } = useFolder(snap, folder, query);
-  const [compose, setCompose] = useState<Draft | null>(route[0] === 'compose' ? draftFor('fresh') : null);
+  // On #/compose, a message Ask AI drafted, or a blank one.
+  const [compose, setCompose] = useState<Draft | null>(() => (route[0] === 'compose' ? (takeHandedDraft() ?? draftFor('fresh')) : null));
   const [toast, setToast] = useState<Toast | null>(null);
   const [asking, setAsking] = useState<{ then: () => void } | null>(null); // leaving unsaved writing: keep it or not
   const composer = useRef<ComposerHandle | null>(null);

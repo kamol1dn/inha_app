@@ -27,7 +27,7 @@ const common = {
   target: firefox ? 'firefox128' : 'chrome120',
   jsx: 'automatic',
   jsxImportSource: 'preact',
-  loader: { '.css': 'text' },
+  loader: { '.css': 'text', '.md': 'text' },
   sourcemap: watch ? 'inline' : false,
   minify: !watch,
   logLevel: 'info',

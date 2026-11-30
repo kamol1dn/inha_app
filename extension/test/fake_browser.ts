@@ -11,6 +11,7 @@ export interface FakeTab {
 export interface Answer {
   status?: number;
   body?: string;
+  headers?: Record<string, string>;
 }
 
 type Listener = (...args: never[]) => unknown;
@@ -44,6 +45,7 @@ export interface Seen {
   method: string;
   body: string;
   redirect: string;
+  headers: Record<string, string>;
 }
 
 export const browser = {
@@ -160,9 +162,10 @@ export function installFakeBrowser(): void {
   g.indexedDB = { open: () => done(() => ({ transaction: () => ({ objectStore: () => store }) })) };
 
   g.fetch = async (input: string, init: RequestInit = {}) => {
-    const seen: Seen = { url: String(input), method: init.method ?? 'GET', body: typeof init.body === 'string' ? init.body : '', redirect: init.redirect ?? 'follow' };
+    const headers = Object.fromEntries(new Headers(init.headers as HeadersInit | undefined).entries());
+    const seen: Seen = { url: String(input), method: init.method ?? 'GET', body: typeof init.body === 'string' ? init.body : '', redirect: init.redirect ?? 'follow', headers };
     browser.requests.push(seen);
     const a = await browser.route(seen);
-    return new Response(a.body ?? '', { status: a.status ?? 200 });
+    return new Response(a.body ?? '', { status: a.status ?? 200, headers: a.headers });
   };
 }

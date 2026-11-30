@@ -1,0 +1,369 @@
+{
+  "version": 1,
+  "widgetKinds": {
+    "deadlines": "study",
+    "attendance": "study",
+    "schedule": "study",
+    "bar_chart": null,
+    "table": null,
+    "checklist": null
+  },
+  "tools": [
+    {
+      "name": "get_schedule",
+      "scope": "study",
+      "description": "The student's classes between two dates (inclusive, at most 14 days), from the EduPage timetable for their class group, with exam-week and class-free days already applied. Call this for any question about when or where a class is, what is on a given day, or free time. Returns each class's course, kind (lecture, lab, ...), room, teacher, start and end, plus when the timetable was fetched.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "First day, YYYY-MM-DD."
+          },
+          "to": {
+            "type": "string",
+            "description": "Last day, YYYY-MM-DD. Same as from for one day."
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_deadlines",
+      "scope": "study",
+      "description": "eClass items with a due time: assignments, quizzes and VOD (video) watch windows, soonest first. Call this for anything about what is due, overdue, submitted or left to watch. Each item has an id (use it with show_widget and mark_deadline_done), title, course, kind, opens and due times, and status (open, overdue, submitted, watched, marked done by the student). Items finished more than 2 days ago are left out unless include_done is true.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "include_done": {
+            "type": "boolean",
+            "description": "Also return items already submitted, watched or marked done. Default false."
+          },
+          "course": {
+            "type": "string",
+            "description": "Only items whose course name contains this text (case-insensitive)."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_attendance",
+      "scope": "study",
+      "description": "Per course: absences and lates recorded on eClass, the absence limit the student set (null when they haven't set one; never assume a default), absences left, status (over limit, at limit, warning, ok, limit not set), and VOD videos watched of total. Call this for questions about absences, missed classes or whether it is safe to skip.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "course": {
+            "type": "string",
+            "description": "Only courses whose name contains this text (case-insensitive)."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_exams",
+      "scope": "study",
+      "description": "The current or next midterm or final exam period from the university's exam timetable, and the student's exams in it: course, date, start and end, and the room the student set (or the rooms the exam uses when they haven't). Returns no_exams when no period is near.",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "search_timetable",
+      "scope": "study",
+      "description": "Searches the whole university's timetable for one day: every class group, room and teacher on EduPage, not only the student's. Call this for questions about a room (what is on in B101 now, is B204 free after 16:00), a teacher (where is Prof. Hong at 14:00), another class group, or a course the student doesn't take. Filters match part of the text, ignoring case and spaces; at keeps only classes running at that time. Give at least one filter or at. Returns up to 60 classes with course, groups, room, teacher, start and end, in time order. For the student's own classes, use get_schedule.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "The day, YYYY-MM-DD."
+          },
+          "at": {
+            "type": "string",
+            "description": "HH:MM: only classes running at that time."
+          },
+          "room": {
+            "type": "string",
+            "description": "Room name or part of it, e.g. B101."
+          },
+          "teacher": {
+            "type": "string",
+            "description": "Teacher name or part of it."
+          },
+          "group": {
+            "type": "string",
+            "description": "Class group or part of it, e.g. ICE23-1 or ICE23."
+          },
+          "course": {
+            "type": "string",
+            "description": "Course name or part of it."
+          }
+        },
+        "required": [
+          "date"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_grades",
+      "scope": "grades",
+      "description": "The student's official record from INS: GPA (of 4.5), credits, and every course by term with credits and letter grade. Call this for GPA, transcript, past terms, or which courses are graded.",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_course_scores",
+      "scope": "grades",
+      "description": "One course's marks so far on eClass this semester: every graded item by category with its weight, the score, the maximum, and the accumulated weighted total. Call this for questions like 'what is my score in X', 'what do I need on the final', or what-if calculations.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "course": {
+            "type": "string",
+            "description": "The course name or part of it."
+          }
+        },
+        "required": [
+          "course"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "search_mail",
+      "scope": "mail",
+      "description": "Searches the student's university mailbox (mail.inha.uz) and returns matching message headers, newest first: id, from, to, subject, received time, unread, has attachments, and a short preview. An empty query lists the newest messages in the folder. Call read_mail with an id to get the full text.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Words to look for in sender, subject and body. Empty for the newest messages."
+          },
+          "folder": {
+            "type": "string",
+            "enum": [
+              "inbox",
+              "sent",
+              "drafts",
+              "deleted",
+              "junk"
+            ],
+            "description": "Default inbox."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 25,
+            "description": "Default 10."
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "read_mail",
+      "scope": "mail",
+      "description": "The full plain text of one message, by an id from search_mail: from, to, cc, subject, received time, body and attachment names. Long bodies are cut at 20000 characters and say so.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The message id from search_mail."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "draft_mail",
+      "scope": "actions",
+      "description": "Proposes a mail for the student to review. The app shows it on a card; if the student confirms, the app opens it in its compose screen, where they can edit and send it themselves. Nothing is sent by this tool. Use reply_to_id (from search_mail) to reply to a message. Write the complete final text.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Email addresses."
+          },
+          "cc": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subject": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string",
+            "description": "Plain text."
+          },
+          "reply_to_id": {
+            "type": "string",
+            "description": "Message id this replies to, when it is a reply."
+          }
+        },
+        "required": [
+          "to",
+          "subject",
+          "body"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "mark_deadline_done",
+      "scope": "actions",
+      "description": "Marks a deadline done (or not done) in the app, for work eClass can't track, such as something handed in on paper. The app asks the student to confirm first. Use an id from get_deadlines.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "deadline_id": {
+            "type": "string"
+          },
+          "done": {
+            "type": "boolean",
+            "description": "true to mark done, false to undo."
+          }
+        },
+        "required": [
+          "deadline_id",
+          "done"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "show_widget",
+      "scope": null,
+      "description": "Shows a native card in your answer, at the point where you call it. Kinds: deadlines (ids from get_deadlines, shown as the app's own rows), attendance (course names, shown as absence meters), schedule (one date, shown as that day's classes), bar_chart (title, optional unit, bars of label/value with optional max, e.g. scores, GPA by term, hours per course), table (optional title, columns, rows of strings), checklist (title, items with text and optional done, e.g. a study plan). Fill only the fields the kind uses.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "deadlines",
+              "attendance",
+              "schedule",
+              "bar_chart",
+              "table",
+              "checklist"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "deadlines: deadline ids."
+          },
+          "courses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "attendance: course names or parts of them."
+          },
+          "date": {
+            "type": "string",
+            "description": "schedule: YYYY-MM-DD."
+          },
+          "unit": {
+            "type": "string",
+            "description": "bar_chart: unit shown after values, e.g. 'pts' or '%'."
+          },
+          "bars": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                },
+                "max": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "label",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "table: column headers."
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "table: rows, one string per column."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "done": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "additionalProperties": false
+            },
+            "description": "checklist: the steps."
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

@@ -163,6 +163,22 @@ void main() {
     });
   });
 
+  group('the whole university from the real fixture', () {
+    final tables = parseTables(jsonDecode(_regulartt));
+    final campus = campusLessons(tables);
+
+    test("every group's classes, each with its groups", () {
+      expect(campus.length, greaterThan(400));
+      final ice = [for (final c in campus) if (c.groups.contains('ICE23-1')) c.lesson];
+      expect([for (final l in ice) l.toJson()], [for (final l in lessonsFor(tables, 'ICE23-1')) l.toJson()]);
+    });
+
+    test("a room's day, whoever it is for", () {
+      final b101 = campus.where((c) => c.lesson.weekday == DateTime.monday && c.lesson.room == 'B101 Conf');
+      expect(b101.map((c) => '${c.lesson.start} ${c.lesson.subject}'), containsAll(['13:00 Artificial Intelligence', '14:30 Deep Learning for Computer Vision']));
+    });
+  });
+
   group('ICE23-1 from the real fixture', () {
     final data = jsonDecode(_regulartt);
 

@@ -44,6 +44,7 @@ function Nav({ snap, now, route }: { snap: Snapshot; now: number; route: string[
     ['courses', 'Attendance', 'courses', trouble ? <span class="count alert">!</span> : null],
     ['grades', 'Grades', 'grades'],
     ['mail', 'Mail', 'mail', unread ? <span class="count">{unread}</span> : null],
+    ['ai', 'Ask AI', 'ai'],
     // Even with no exam matched: "Show every exam" is how to check the matching by hand.
     ...(exams ? [['exams', 'Exams', 'exams'] as [string, string, IconName]] : []),
   ];

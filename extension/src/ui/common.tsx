@@ -99,6 +99,9 @@ const paths = {
   inbox: 'M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 12h-4c0 1.66-1.35 3-3 3s-3-1.34-3-3H5V5h14v10z',
   classic: 'M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z',
   offline: 'M19.35 10.04A7.49 7.49 0 0 0 12 4c-1.48 0-2.85.43-4.01 1.17l1.46 1.46A5.47 5.47 0 0 1 12 6a5.5 5.5 0 0 1 5.5 5.5v.5H19a3 3 0 0 1 3 3c0 1.13-.64 2.11-1.56 2.62l1.45 1.45A4.98 4.98 0 0 0 24 15c0-2.64-2.05-4.78-4.65-4.96zM3 5.27l2.75 2.74A7.48 7.48 0 0 0 0 15a6 6 0 0 0 6 6h11.73l2 2L21 21.73 4.27 5 3 5.27zM7.73 10l8 8H6a4 4 0 0 1 0-8h1.73z',
+  ai: 'M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z',
+  send: 'M2.01 21 23 12 2.01 3 2 10l15 2-15 2z',
+  box: 'M19 5v14H5V5h14m0-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z',
   person: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z',
 };
 
@@ -139,7 +142,7 @@ export const Stale = ({ at }: { at: number }) => (
 );
 
 /** Settings from here: a file dialog or a password manager would close the toolbar popup, so there it opens in a tab. */
-const settingsLink = () => (frame === 'popup' ? { href: chrome.runtime.getURL('pages/app.html#/settings'), target: '_blank' } : { href: '#/settings' });
+export const settingsLink = (anchor = '') => (frame === 'popup' ? { href: chrome.runtime.getURL(`pages/app.html#/settings${anchor}`), target: '_blank' } : { href: `#/settings${anchor}` });
 
 /** One error row for a failed service, with what is still on screen (`at`, when the cache has it) and the next step (DESIGN.md 10). */
 export function ErrorRow({ service, error, at }: { service: Service; error: ErrorInfo; at?: number | null }) {
