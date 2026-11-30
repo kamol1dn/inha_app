@@ -447,6 +447,10 @@ class FakeEclass {
   log: string[] = [];
   loginForms: Record<string, string>[] = [];
   notificationBodies: string[] = [];
+  /** "path?query" → a page whose answer waits for the promise. */
+  holds = new Map<string, Promise<void>>();
+  /** How many of the next logins eClass takes but loses at testsession. */
+  loseNextSessions = 0;
 
   constructor(pages: Record<string, string>) {
     this.pages = new Map(Object.entries(pages));
@@ -466,10 +470,16 @@ class FakeEclass {
       const form = req.body as Record<string, string>;
       this.loginForms.push(form);
       if (form.username === this.username && form.password === this.password) {
+        if (this.loseNextSessions > 0) {
+          this.loseNextSessions--;
+          this.loggedIn = false;
+          // Moodle's "cookies are not enabled", on eClass's own login page.
+          return respond(fixture('eclass_login.html'), { url: 'https://eclass.inha.ac.kr/login.php?errorcode=1', redirected: true });
+        }
         this.loggedIn = true;
         return respond(fixture('eclass_dashboard.html'), { url: 'https://eclass.inha.ac.kr/', redirected: true });
       }
-      return respond(fixture('eclass_login.html'), { url }); // login form again, with an error
+      return respond(fixture('eclass_login.html'), { url: 'https://eclass.inha.ac.kr/login.php?errorcode=3', redirected: true });
     }
 
     if (u.pathname === '/lib/ajax/service.php') {
@@ -483,8 +493,17 @@ class FakeEclass {
       );
     }
 
-    if (!this.loggedIn && this.guestPages.has(target)) return respond(this.guestPages.get(target)!, { url });
-    if (!this.loggedIn) {
+    const sentLoggedIn = this.loggedIn;
+    const hold = this.holds.get(target);
+    if (hold) {
+      await hold;
+      this.log.push(`answered ${target}`);
+      // Like eClass, a request with a dead session gets a guest cookie, which replaces the browser's.
+      if (!sentLoggedIn) this.loggedIn = false;
+    }
+
+    if (!sentLoggedIn && this.guestPages.has(target)) return respond(this.guestPages.get(target)!, { url });
+    if (!sentLoggedIn) {
       return respond(fixture('eclass_login.html'), {
         url: 'https://eclass.inha.ac.kr/login/index.php',
         redirected: true,
@@ -788,6 +807,44 @@ describe('EclassClient', () => {
       await client.ensureLoggedIn();
       assert.equal(server.loginCount, 1);
       assert.equal(server.loggedIn, true);
+    });
+
+    // eClass gives every request with a dead session a guest cookie. One
+    // landing mid-login replaced the login's cookie, the testsession check
+    // failed, and a right password read as refused.
+    test('a login waits for the requests already sent, so their guest cookies cannot replace its own', async () => {
+      let release!: () => void;
+      server.holds.set('/calendar/view.php?view=upcoming', new Promise<void>((r) => (release = r)));
+      const both = Promise.all([client.courses(), client.upcoming()]);
+      setTimeout(release, 30);
+      await both;
+      assert.ok(server.log.indexOf('answered /calendar/view.php?view=upcoming') < server.log.indexOf('POST /login/index.php'), server.log.join(', '));
+      assert.equal(server.loginCount, 1);
+    });
+
+    test('a session lost at testsession is not a refused password: it logs in again', async () => {
+      const told: string[] = [];
+      const c = new EclassClient(async () => saved, server.http, (_, login) => void told.push(login.password));
+      server.loseNextSessions = 1;
+      assert.equal((await c.courses()).length, 6);
+      assert.equal(server.loginCount, 2);
+      assert.deepEqual(told, []);
+    });
+
+    test('a session lost twice is LoginRequired, not a refused password', async () => {
+      const told: string[] = [];
+      const c = new EclassClient(async () => saved, server.http, (_, login) => void told.push(login.password));
+      server.loseNextSessions = 2;
+      await assert.rejects(c.courses(), (e: unknown) => e instanceof LoginRequired && !e.rejected);
+      assert.equal(server.loginCount, 2);
+      assert.deepEqual(told, []);
+
+      // The rest of the refresh doesn't post it again...
+      await assert.rejects(c.upcoming(), LoginRequired);
+      assert.equal(server.loginCount, 2);
+      // ...but "Continue as" does.
+      await c.ensureLoggedIn();
+      assert.equal(server.loginCount, 3);
     });
   });
 

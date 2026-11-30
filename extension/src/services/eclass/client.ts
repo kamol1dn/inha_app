@@ -8,7 +8,7 @@
 
 import { loginMark, type CredentialSource, type RejectionSink } from '../../core/credentials.ts';
 import { LoginRequired, NetworkError, ParseError } from '../../core/errors.ts';
-import { request, type HttpResponse } from '../../core/http.ts';
+import { request, type HttpRequest, type HttpResponse } from '../../core/http.ts';
 import { isMarked, type AttendanceEntry, type Course, type CourseAttendance, type CourseGrades, type Deadline, type GradeItem, type VodProgress } from '../../core/models.ts';
 import { eclassBase } from './links.ts';
 import {
@@ -59,6 +59,17 @@ export class EclassClient {
 
   private rejected: string | null = null; // the mark of the login eClass last refused
 
+  /**
+   * Requests on the wire. A login waits for them, and new requests wait for the
+   * login: eClass answers a request sent with an expired cookie with a fresh
+   * guest cookie, and one landing mid-login replaces the login's cookie, so the
+   * login's own testsession check fails.
+   */
+  private readonly onWire = new Set<Promise<unknown>>();
+
+  /** When a login last failed although eClass took the password, so the other fetches of the same refresh don't each post it again. */
+  private sessionLostAt: number | null = null;
+
   /** Who the dashboard says is signed in, from its last fetch. Null when it didn't say. */
   sessionUser: number | null = null;
 
@@ -70,14 +81,15 @@ export class EclassClient {
 
   /** Logs in with the saved login if the browser's session is missing or expired. Throws LoginRequired if eClass rejects it. */
   async ensureLoggedIn(): Promise<void> {
-    if (isLoggedOut(await this.get('/'))) await this.login();
+    // Asked for: tried even right after a lost session.
+    if (isLoggedOut(await this.get('/'))) await this.login(true);
   }
 
   /** Always posts the saved login, even with a live session in the browser, so saving one really tests it. Throws LoginRequired if eClass rejects it. */
   async verifyLogin(): Promise<void> {
     this.rejected = null;
     await this.loggingIn?.catch(() => {});
-    await this.login();
+    await this.login(true);
   }
 
   /** The student asked to try the saved login again. */
@@ -94,7 +106,7 @@ export class EclassClient {
     if (isLoggedOut(home)) return;
     const sesskey = extractSesskey(home.text());
     if (sesskey == null) throw new ParseError('eClass session key');
-    await this.http(`${eclassBase}/login/logout.php?sesskey=${encodeURIComponent(sesskey)}`);
+    await this.send(`${eclassBase}/login/logout.php?sesskey=${encodeURIComponent(sesskey)}`);
   }
 
   /** Courses on the dashboard for the current term. */
@@ -198,7 +210,7 @@ export class EclassClient {
   async notifications(): Promise<EclassNotification[]> {
     for (let attempt = 0; ; attempt++) {
       const ajax = this.ajax ?? (await this.readAjaxKeys());
-      const res = await this.http(`${eclassBase}/lib/ajax/service.php?sesskey=${encodeURIComponent(ajax.sesskey)}`, {
+      const res = await this.send(`${eclassBase}/lib/ajax/service.php?sesskey=${encodeURIComponent(ajax.sesskey)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify([
@@ -256,10 +268,24 @@ export class EclassClient {
   }
 
   private get(path: string): Promise<HttpResponse> {
-    return this.http(new URL(path, eclassBase).toString());
+    return this.send(new URL(path, eclassBase).toString());
   }
 
-  private login(): Promise<void> {
+  /** Sends a request once no login is running, and counts it as on the wire. */
+  private async send(url: string, req?: HttpRequest): Promise<HttpResponse> {
+    while (this.loggingIn) await this.loggingIn.catch(() => {});
+    const res = this.http(url, req);
+    const done = res.catch(() => {});
+    this.onWire.add(done);
+    void done.finally(() => this.onWire.delete(done));
+    return res;
+  }
+
+  private login(retryLost = false): Promise<void> {
+    const lost = this.sessionLostAt;
+    if (!retryLost && !this.loggingIn && lost != null && Date.now() - lost < SESSION_LOST_LASTS_MS) {
+      return Promise.reject(new LoginRequired('eclass', 'eClass took the login but did not keep the session'));
+    }
     return (this.loggingIn ??= this.postLogin().finally(() => {
       this.loggingIn = null;
     }));
@@ -272,20 +298,35 @@ export class EclassClient {
     if (mark === this.rejected) throw new LoginRequired('eclass', 'eClass rejected the saved login', true);
     this.ajax = null;
 
-    // The browser follows Moodle's 303 → testsession → 303 → dashboard and
-    // keeps the fresh MoodleSession cookie the redirects set.
-    const res = await this.http(`${eclassBase}/login/index.php`, {
-      method: 'POST',
-      body: { username: creds.username, password: creds.password },
-    });
+    // Once eClass took the password it may still lose the session on the way
+    // (its testsession check fails): then once more.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      // Let the requests already sent land first, so none of their guest
+      // cookies can replace the one the login gets.
+      while (this.onWire.size) await Promise.all([...this.onWire]);
 
-    // A rejected login shows the login form again (with an error box).
-    if (isLoginPage(res.text())) {
-      this.rejected = mark;
-      await this.onRejected('eclass', creds);
-      throw new LoginRequired('eclass', 'eClass rejected the saved login', true);
+      // The browser follows Moodle's 303 → testsession → 303 → dashboard and
+      // keeps the fresh MoodleSession cookie the redirects set.
+      const res = await this.http(`${eclassBase}/login/index.php`, {
+        method: 'POST',
+        body: { username: creds.username, password: creds.password },
+      });
+
+      // A failed login ends on the login form again, at eClass's own
+      // /login.php?errorcode=<n>: 3 is a wrong password, 1 a session that did
+      // not hold (Moodle's "cookies are not enabled").
+      if (isLoginPage(res.text())) {
+        if (!isRefusedLogin(res.url)) continue;
+        this.rejected = mark;
+        await this.onRejected('eclass', creds);
+        throw new LoginRequired('eclass', 'eClass rejected the saved login', true);
+      }
+      if (res.status >= 400) throw new NetworkError(`eclass.inha.ac.kr answered ${res.status}`, res.status);
+      this.sessionLostAt = null;
+      return;
     }
-    if (res.status >= 400) throw new NetworkError(`eclass.inha.ac.kr answered ${res.status}`, res.status);
+    this.sessionLostAt = Date.now();
+    throw new LoginRequired('eclass', 'eClass took the login but did not keep the session');
   }
 }
 
@@ -311,6 +352,25 @@ export function mergeUpcoming(pages: Deadline[][]): Deadline[] {
     seen.add(key);
     return true;
   });
+}
+
+const SESSION_LOST_LASTS_MS = 30_000;
+
+/**
+ * Whether a login that ended on the login form at url was a refused password.
+ * eClass says why in `errorcode`: 3 is a wrong password, 2 a username it won't
+ * take; any other code (1, a session that did not hold) is not about the login.
+ * With no code to go by it counts as refused, so a wrong password is never
+ * posted twice.
+ */
+export function isRefusedLogin(url: string): boolean {
+  let code: string | null = null;
+  try {
+    code = new URL(url, eclassBase).searchParams.get('errorcode');
+  } catch {
+    // As with no code.
+  }
+  return code == null || code === '2' || code === '3';
 }
 
 /** True when eClass answered with (or redirected to) its login page. */

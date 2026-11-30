@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -75,6 +76,15 @@ class FakeEclass implements HttpClientAdapter {
 
   int get loginCount => loginForms.length;
 
+  /// "path?query" → a page whose answer waits until the completer completes.
+  final holds = <String, Completer<void>>{};
+
+  /// Runs once a good login is accepted, before eClass answers it.
+  Future<void> Function()? beforeLoginAnswers;
+
+  /// How many of the next logins eClass takes but loses at testsession.
+  int loseNextSessions = 0;
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions o,
@@ -97,21 +107,39 @@ class FakeEclass implements HttpClientAdapter {
       loginFollowRedirects.add(o.followRedirects);
       if (form['username'] == username && form['password'] == password) {
         liveSession = 'sess${++_issued}';
+        final session = liveSession;
+        await beforeLoginAnswers?.call();
         return _redirect('/login/index.php?testsession=1',
-            setCookie: 'MoodleSession=$liveSession; path=/; HttpOnly');
+            setCookie: 'MoodleSession=$session; path=/; HttpOnly');
       }
-      return _html(fixture('eclass_login.html')); // login form again, with an error
+      // eClass's alternate login page, with the reason.
+      return _redirect('https://eclass.inha.ac.kr/login.php?errorcode=3');
     }
 
     if (uri.path == '/login/index.php' && uri.queryParameters.containsKey('testsession')) {
-      return loggedIn ? _redirect('https://eclass.inha.ac.kr/') : _html(fixture('eclass_login.html'));
+      if (loseNextSessions > 0) {
+        loseNextSessions--;
+        liveSession = null;
+      }
+      return liveSession != null && cookies.contains('MoodleSession=$liveSession')
+          ? _redirect('https://eclass.inha.ac.kr/')
+          : _redirect('https://eclass.inha.ac.kr/login.php?errorcode=1'); // "cookies are not enabled"
+    }
+
+    if (uri.path == '/login.php') return _html(fixture('eclass_login.html'));
+
+    final hold = holds[target];
+    if (hold != null) {
+      await hold.future;
+      log.add('answered $target');
     }
 
     if (!loggedIn && guestPages.containsKey(target)) return _html(guestPages[target]!);
 
     if (!loggedIn) {
       // What dart:io hands back after following eClass's redirect to login.
-      return _html(fixture('eclass_login.html'))
+      // Like eClass, a request with a dead session gets a new guest session.
+      return _html(fixture('eclass_login.html'), setCookie: 'MoodleSession=guest${++_issued}; path=/; HttpOnly')
         ..redirects = [RedirectRecord(303, 'GET', eclass.resolve('/login/index.php'))];
     }
 
@@ -119,11 +147,12 @@ class FakeEclass implements HttpClientAdapter {
     return page == null ? _html('<h1>Not found</h1>', status: 404) : _html(page);
   }
 
-  ResponseBody _html(String html, {int status = 200}) => ResponseBody.fromString(
+  ResponseBody _html(String html, {int status = 200, String? setCookie}) => ResponseBody.fromString(
         html,
         status,
         headers: {
           'content-type': ['text/html; charset=utf-8'],
+          if (setCookie != null) 'set-cookie': [setCookie],
         },
       );
 
@@ -320,7 +349,57 @@ void main() {
     test('ensureLoggedIn() logs in', () async {
       await client.ensureLoggedIn();
       expect(server.loginCount, 1);
-      expect(server.liveSession, 'sess1');
+      expect(server.liveSession, startsWith('sess'));
+    });
+
+    // eClass gives every request with a dead session a new guest cookie. One
+    // landing mid-login replaced the login's cookie, the testsession check
+    // failed, and a right password was remembered as refused.
+    test('a login waits for the requests already sent, so their guest cookies cannot replace its own', () async {
+      final calendar = server.holds['/calendar/view.php?view=upcoming'] = Completer<void>();
+      final both = Future.wait([client.courses(), client.upcoming()]);
+      unawaited(Future<void>.delayed(const Duration(milliseconds: 50), calendar.complete));
+      await both;
+
+      expect(server.log.indexOf('answered /calendar/view.php?view=upcoming'),
+          lessThan(server.log.indexOf('POST /login/index.php')));
+      expect(server.loginCount, 1);
+      expect(creds.refused, isEmpty);
+    });
+
+    test('a request made during a login waits for it', () async {
+      late Future<List<Object>> later;
+      server.beforeLoginAnswers = () async {
+        later = client.upcoming(); // not awaited: it waits for this login
+      };
+      await client.courses();
+      await later;
+
+      expect(server.log.lastIndexOf('GET /calendar/view.php?view=upcoming'),
+          greaterThan(server.log.indexOf('GET /login/index.php?testsession=1')));
+      expect(server.loginCount, 1);
+    });
+
+    test('a session lost at testsession is not a refused password: it logs in again', () async {
+      server.loseNextSessions = 1;
+      expect(await client.courses(), isNotEmpty);
+      expect(server.loginCount, 2);
+      expect(creds.refused, isEmpty);
+    });
+
+    test('a session lost twice is LoginRequired, without the password marked refused', () async {
+      server.loseNextSessions = 2;
+      await expectLater(client.courses(), throwsA(isA<LoginRequired>()));
+      expect(server.loginCount, 2);
+      expect(creds.refused, isEmpty);
+
+      // The rest of the refresh doesn't post it again...
+      await expectLater(client.upcoming(), throwsA(isA<LoginRequired>()));
+      expect(server.loginCount, 2);
+      // ...but the student asking does.
+      await client.ensureLoggedIn();
+      expect(server.loginCount, 3);
+      expect(await client.courses(), isNotEmpty);
     });
   });
 
@@ -333,6 +412,7 @@ void main() {
       );
       expect(server.loginCount, 1);
       expect(server.log.where((l) => l == 'GET /'), hasLength(1)); // no retry
+      expect(creds.refused[Service.eclass]?.password, 'wrong');
     });
 
     test('ensureLoggedIn() with a rejected password throws LoginRequired', () async {
@@ -344,6 +424,22 @@ void main() {
       creds.saved = null;
       await expectLater(client.upcoming(), throwsA(isA<LoginRequired>()));
       expect(server.loginCount, 0);
+    });
+  });
+
+  group('isRefusedLogin', () {
+    Uri at(String q) => Uri.parse('https://eclass.inha.ac.kr/login.php$q');
+    test('a wrong password (errorcode 3) is refused', () {
+      expect(isRefusedLogin(at('?errorcode=3'), tookPassword: false), isTrue);
+    });
+    test('a session that did not hold (errorcode 1) is not', () {
+      expect(isRefusedLogin(at('?errorcode=1'), tookPassword: false), isFalse);
+    });
+    test('a login that reached testsession is not, whatever came after', () {
+      expect(isRefusedLogin(at('?errorcode=3'), tookPassword: true), isFalse);
+    });
+    test('with no reason given it counts as refused', () {
+      expect(isRefusedLogin(at(''), tookPassword: false), isTrue);
     });
   });
 }
